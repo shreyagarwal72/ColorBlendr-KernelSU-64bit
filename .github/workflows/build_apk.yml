@@ -35,6 +35,14 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
+      - name: Ensure material-color-utilities upstream
+        shell: bash
+        run: |
+          if [ ! -d materialcolorutilities/upstream/.git ] && [ ! -d materialcolorutilities/upstream/java ]; then
+            rm -rf materialcolorutilities/upstream
+            git clone --depth=1 https://github.com/material-foundation/material-color-utilities.git materialcolorutilities/upstream
+          fi
+
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
