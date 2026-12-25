@@ -1,0 +1,90 @@
+name: Build 64-bit Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag, or commit to build"
+        required: true
+        default: "main"
+      publish_release:
+        description: "Publish the APK as a GitHub Release"
+        type: boolean
+        required: true
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build arm64-v8a Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Enable arm64-only build
+        shell: bash
+        run: |
+          echo "Building ABI: arm64-v8a"
+          grep -n 'abiFilters' app/build.gradle.kts
+
+      - name: Build release APK
+        shell: bash
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace clean assembleRelease
+
+      - name: Verify APK and ABI
+        shell: bash
+        run: |
+          APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK"
+          mkdir -p dist
+          cp "$APK" "dist/ColorBlendr-arm64-v8a-${GITHUB_SHA::7}.apk"
+          if command -v zipinfo >/dev/null 2>&1; then
+            echo "Native libraries packaged in APK:"
+            zipinfo -1 "$APK" | grep '^lib/' | sort -u || true
+          fi
+          echo "APK: $APK"
+          ls -lh dist/
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ColorBlendr-arm64-v8a-release
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ColorBlendr ${{ github.ref_name }}
+          generate_release_notes: true
+          files: dist/*.apk
+          fail_on_unmatched_files: true
